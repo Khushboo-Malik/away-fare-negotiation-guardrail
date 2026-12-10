@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Away AI Fare Negotiation Guardrail - Concept by Khushboo Malik</title>
+  <style>
+    :root {
+      --bg: #0c1219; --panel: #131c27; --panel2: #1a2635; --border: #2b3c52;
+      --text: #ecf2f9; --muted: #93a7c0; --teal: #14b8a6; --amber: #f59e0b; --red: #f43f5e; --green: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+    .hero { background: linear-gradient(135deg, #12212f, #152536); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; margin-bottom: 18px; }
+    .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(20, 184, 166, 0.16); color: #5eead4; border: 1px solid rgba(20, 184, 166, 0.4); }
+    h1 { margin: 8px 0 6px; font-size: 22px; }
+    .note { margin: 0; color: var(--muted); font-size: 14px; max-width: 820px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .pill { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; font-size: 12px; font-family: ui-monospace, monospace; color: #cbd5e1; }
+    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 16px; }
+    .ctrl label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input[type="range"], select { width: 100%; }
+    select { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; }
+    .grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px; }
+    .card h2 { margin: 0 0 10px; font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 11.5px; }
+    .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+    .ok { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+    .warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+    .bad { background: rgba(244, 63, 94, 0.16); color: #fb7185; }
+    .gate-box { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-top: 10px; }
+    button { cursor: pointer; border: 1px solid var(--border); background: var(--teal); color: #052e2b; font-weight: 700; padding: 9px 14px; border-radius: 10px; font-size: 13px; margin-top: 10px; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    @media (max-width: 768px) { .controls, .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="badge">Unofficial Concept by Khushboo Malik for Away AI</div>
+      <h1>Agentic Fare Negotiation &amp; Booking Guardrail Trace</h1>
+      <p class="note">
+        I was reading about how Away AI negotiates flight fares across online and offline channels and thought about how travelers gain confidence letting an AI agent book real tickets. So I built a small policy guardrail simulator showing quote verification and an explicit approval pause before card charge. It runs on sample data, but shows how I build safe agent workflows.
+      </p>
+      <div class="pills">
+        <span class="pill">Route: BLR -> DXB (Dec 18)</span>
+        <span class="pill">Card Token: card_tok_••••(sample_masked)</span>
+        <span class="pill">GDS Key: gds_live_••••(sample_key_masked)</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="ctrl">
+        <label>Max Auto-Book Fare Ceiling: <strong id="capLbl">₹26,500</strong></label>
+        <input type="range" id="capRange" min="22000" max="32000" step="500" value="26500" oninput="render()" />
+      </div>
+      <div class="ctrl">
+        <label>Refundability Policy</label>
+        <select id="refundPolicy" onchange="render()">
+          <option value="any">Allow Semi-Flexible (Fee ≤ ₹3,500)</option>
+          <option value="free">Require Free Cancellation Only</option>
+        </select>
+      </div>
+      <div class="ctrl">
+        <label>Stopover Constraint</label>
+        <select id="stopPolicy" onchange="render()">
+          <option value="nonstop">Non-Stop Only</option>
+          <option value="any">Allow 1-Stop Layover</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Negotiated Channel Quotes</h2>
+        <table>
+          <thead><tr><th>Source</th><th>Airline / Stops</th><th>Net Fare</th><th>Cancel Fee</th><th>Policy Gate</th></tr></thead>
+          <tbody id="quotesBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Pre-Charge Execution Gate</h2>
+        <div class="gate-box" id="gateBox"></div>
+        <button id="approveBtn" onclick="confirmBook()">Approve &amp; Tokenize Booking</button>
+        <div id="bookResult" style="margin-top:10px;font-size:13px;color:var(--teal);"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const QUOTES = [
+      { source: "Offline Consolidator (Agent Offer)", airline: "Emirates (Non-stop)", stops: "nonstop", price: 25800, cancelFee: 2800, note: "Negotiated ₹2,400 below public OTA" },
+      { source: "Airline NDC Direct", airline: "IndiGo (Non-stop)", stops: "nonstop", price: 24900, cancelFee: 4500, note: "Lowest fare, higher cancel penalty" },
+      { source: "Global OTA Feed", airline: "Air India (1-stop)", stops: "1stop", price: 23400, cancelFee: 0, note: "100% refundable, 3h BOM layover" },
+      { source: "NDC Flex Tier", airline: "Emirates (Non-stop)", stops: "nonstop", price: 29400, cancelFee: 0, note: "Zero cancel fee, above baseline target" }
+    ];
+
+    function fmt(n) { return "₹" + n.toLocaleString("en-IN"); }
+
+    function render() {
+      const cap = Number(document.getElementById("capRange").value);
+      const refund = document.getElementById("refundPolicy").value;
+      const stop = document.getElementById("stopPolicy").value;
+      document.getElementById("capLbl").textContent = fmt(cap);
+      document.getElementById("bookResult").textContent = "";
+
+      let best = null;
+      document.getElementById("quotesBody").innerHTML = QUOTES.map(q => {
+        const passPrice = q.price <= cap;
+        const passRefund = refund === "free" ? q.cancelFee === 0 : q.cancelFee <= 3500;
+        const passStop = stop === "any" || q.stops === "nonstop";
+        const ok = passPrice && passRefund && passStop;
+        if (ok && (!best || q.price < best.price)) best = q;
+        const reasons = [];
+        if (!passPrice) reasons.push("Over cap");
+        if (!passRefund) reasons.push("Cancel fee");
+        if (!passStop) reasons.push("Layover");
+        return `<tr>
+          <td><strong>${q.source}</strong><br><span style="font-size:11.5px;color:var(--muted)">${q.note}</span></td>
+          <td>${q.airline}</td>
+          <td>${fmt(q.price)}</td>
+          <td>${q.cancelFee === 0 ? 'Free' : fmt(q.cancelFee)}</td>
+          <td><span class="tag ${ok ? 'ok' : 'bad'}">${ok ? 'PASS' : reasons.join(' · ')}</span></td>
+        </tr>`;
+      }).join("");
+
+      const box = document.getElementById("gateBox");
+      const btn = document.getElementById("approveBtn");
+      if (best) {
+        box.innerHTML = `<span class="tag ok">READY FOR HUMAN SIGN-OFF</span>
+          <p style="margin:8px 0 4px;"><strong>Selected Offer:</strong> ${best.source} (${best.airline}) at <strong>${fmt(best.price)}</strong></p>
+          <p style="margin:0;font-size:13px;color:var(--muted);">All fare ceiling, stopover, and refund guardrails satisfied. Paused before charging <code>card_tok_••••(sample_masked)</code>.</p>`;
+        btn.disabled = false;
+      } else {
+        box.innerHTML = `<span class="tag warn">AUTO-BOOK HALTED</span>
+          <p style="margin:8px 0 4px;"><strong>No quote meets all active guardrails.</strong></p>
+          <p style="margin:0;font-size:13px;color:var(--muted);">Agent paused without charging card. Adjust fare ceiling or refundability policy to proceed.</p>`;
+        btn.disabled = true;
+      }
+    }
+
+    function confirmBook() {
+      document.getElementById("bookResult").textContent = "Simulated idempotent booking confirmed (idem_key_84f2a). Card tokenized cleanly without duplicate charge.";
+    }
+    render();
+  </script>
+</body>
+</html>
